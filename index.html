@@ -41,6 +41,20 @@ button[aria-pressed="true"],button.main{background:var(--ui-fg);color:var(--ui-b
 body.bare #dock,body.bare #panel{display:none}
 body.bare canvas{cursor:none}
 body.rec #dock,body.rec #panel{display:none}
+body.setup #dock,body.setup #panel{display:none}
+body.setup #view{width:calc(100% - 360px);object-fit:contain;background:#000}
+#setup{position:fixed;z-index:4;top:0;right:0;bottom:0;width:360px;max-width:100%;background:var(--ui-bg);color:var(--ui-fg);overflow-y:auto;
+  padding-block:env(safe-area-inset-top,0px) calc(20px + env(safe-area-inset-bottom,0px));
+  padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+#setup>*{margin-bottom:10px}
+#setup h2{font:800 16px/1.2 var(--display);margin:0}
+#setup .lab{font:800 13px/1.2 var(--display);margin:14px 0 8px}
+#ratios,#rowPick{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#rowPick{grid-template-columns:repeat(3,minmax(0,1fr))}
+#ratios button{display:grid;place-items:center;align-content:end;gap:6px;padding:8px 2px 6px;min-height:62px;font-size:12px}
+#rowPick button{padding:0 4px}
+#ratios i{border:2px solid currentColor;display:block}
+#setupGo{width:100%;min-height:44px}
 body.rec #view{object-fit:contain;background:#000}
 #stop{position:fixed;z-index:5;top:calc(12px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));background:var(--ui-bg);color:var(--ui-fg);font-variant-numeric:tabular-nums}
 #clip{position:fixed;inset:0;z-index:6;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.6)}
@@ -84,6 +98,8 @@ kbd{font:inherit;border:1px solid var(--line);padding:0 5px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
 .keys dt,.keys dd{margin:0}
 @media (max-width:640px){
+  body.setup #view{width:100%;height:42%}
+  #setup{top:42%;width:100%}
   #panel{top:38%;width:100%;border-left:0;border-top:1px solid var(--line);padding-top:0}
   #dock{gap:8px}
   .seg{width:100%}.seg button{flex:1;padding:0 4px}
@@ -109,6 +125,17 @@ kbd{font:inherit;border:1px solid var(--line);padding:0 5px}
     <button type="button" id="menu" aria-expanded="false" aria-controls="panel">Settings</button>
   </div>
 </div>
+<aside id="setup" aria-label="Video choices" hidden>
+  <div class="head"><h2>Save video</h2><button type="button" id="setupClose">Close</button></div>
+  <p class="lab" id="ratioLab">Ratio</p>
+  <div id="ratios" role="group" aria-labelledby="ratioLab"></div>
+  <p class="lab" id="rowLab">Rows of words</p>
+  <div id="rowPick" role="group" aria-labelledby="rowLab"></div>
+  <div class="row"><label for="setupLen">Length</label><input id="setupLen" type="range" min="2" max="60" step="1"><output id="setupLenOut"></output></div>
+  <div class="row check"><label for="setupSound">Record sound</label><input id="setupSound" type="checkbox"></div>
+  <p class="note">Keep this tab open while recording.</p>
+  <button type="button" class="main" id="setupGo">Start recording</button>
+</aside>
 <button type="button" id="stop" hidden>Stop</button>
 <div id="clip" role="dialog" aria-modal="true" aria-label="Your video" hidden>
   <div>
@@ -156,7 +183,7 @@ const DEF={
   fstyle:'random', rel:45, fspeed:40, fill:80, fbright:32, mouse:true,
   trans:'mixed', strength:75, tlen:0.8, idle:50, gv:3, lines:15, calm:reduce, gmode:'one color',
   bg:PALETTES.Crash[0],ink:PALETTES.Crash[1],hot:PALETTES.Crash[2],cold:PALETTES.Crash[3],solo:PALETTES.Crash[4],
-  sound:false, vlen:10, vshape:'vertical'
+  sound:false, vlen:10, vshape:'9:16', rows:'auto'
 };
 let S={...DEF};
 try{const o=JSON.parse(localStorage.getItem('glitch-type')||'{}');for(const k in DEF)if(typeof o[k]===typeof DEF[k])S[k]=o[k];
@@ -167,7 +194,11 @@ try{const o=JSON.parse(localStorage.getItem('glitch-type')||'{}');for(const k in
   S.gv=DEF.gv;
   if(!('rel'in o))for(const k of['fspeed','fill','fbright'])S[k]=DEF[k];}catch(e){}
 S.sound=false; // browsers need a click before sound
-if(!['vertical','square','wide','my screen'].includes(S.vshape))S.vshape=DEF.vshape;
+const SHAPES={'9:16':[1080,1920],'3:4':[1080,1440],'4:5':[1080,1350],'1:1':[1080,1080],'4:3':[1440,1080],'16:9':[1920,1080],'my screen':null};
+const ROWS=['auto','1 row','2 rows','3 rows','4 rows','one word per row'];
+S.vshape={vertical:'9:16',square:'1:1',wide:'16:9'}[S.vshape]||S.vshape;
+if(!(S.vshape in SHAPES))S.vshape=DEF.vshape;
+if(!ROWS.includes(S.rows))S.rows=DEF.rows;
 if(!FONTS[S.font])S.font=DEF.font;
 if(!['one color','two colors','rainbow'].includes(S.gmode))S.gmode=DEF.gmode;
 const save=()=>{try{localStorage.setItem('glitch-type',JSON.stringify(S))}catch(e){}};
@@ -198,18 +229,18 @@ function paintUI(){
 const view=$('view'),V=view.getContext('2d',{alpha:false});
 const mk=()=>{const c=document.createElement('canvas');return[c,c.getContext('2d')]};
 const [fieldC,F]=mk(),[contC,C]=mk(),[tintC,T]=mk(),[frameC,R]=mk();
-let W=0,H=0,D=1,visH=0,visW=0,REC=null;
+let W=0,H=0,D=1,visH=0,visW=0,REC=null,PREV=null;
 function resize(){
   D=Math.min(devicePixelRatio||1,1.5);
   W=Math.max(1,Math.round(innerWidth*D));H=Math.max(1,Math.round(innerHeight*D));
-  if(REC){W=REC.w;H=REC.h;D=W>H?H/720:W/420}
+  const Z=REC||PREV;if(Z){W=Z.w;H=Z.h;D=W>H?H/720:W/420}
   for(const c of[view,fieldC,contC,tintC,frameC]){c.width=W;c.height=H}
   measureArea();layout();buildField();
 }
 function measureArea(){
   const bare=document.body.classList.contains('bare');
   const open=!bare&&!$('panel').hidden,wide=innerWidth>640;
-  if(REC){visH=H;visW=W;return}
+  if(REC||PREV){visH=H;visW=W;return}
   visH=bare?H:open&&!wide?H*.38:H-$('dock').offsetHeight*D;
   visW=open&&wide&&W>700*D?W-360*D:W;
 }
@@ -300,13 +331,36 @@ function phrase(){
   return S.kase==='UPPER'?s.toUpperCase():S.kase==='lower'?s.toLowerCase():s;
 }
 const wfont=px=>{const f=FONTS[S.font];return`${f[1]} ${px}px ${f[0]},"JetBrains Mono",ui-monospace,monospace`};
+// share the words over n rows so the longest row is as short as possible; a long word is cut when there are too few words
+function splitRows(words,n,m){
+  let w=words.map(x=>({t:x,join:' '}));
+  while(w.length<n){
+    let k=0;w.forEach((x,i)=>{if([...x.t].length>[...w[k].t].length)k=i});
+    const c=[...w[k].t];if(c.length<2)break;
+    const h=Math.ceil(c.length/2);
+    w.splice(k,1,{t:c.slice(0,h).join(''),join:w[k].join},{t:c.slice(h).join(''),join:''});
+  }
+  n=Math.min(n,w.length);
+  const text=(i,j)=>w.slice(i,j).map((x,k)=>(k?x.join:'')+x.t).join('');
+  const N=w.length,best=[],from=[];
+  for(let k=0;k<=n;k++){best.push(Array(N+1).fill(Infinity));from.push(Array(N+1).fill(0))}
+  best[0][0]=0;
+  for(let k=1;k<=n;k++)for(let j=k;j<=N;j++)for(let i=k-1;i<j;i++){
+    const v=Math.max(best[k-1][i],m(text(i,j)));
+    if(v<best[k][j]){best[k][j]=v;from[k][j]=i}
+  }
+  const out=[];for(let k=n,j=N;k>0;k--){const i=from[k][j];out.unshift(text(i,j));j=i}
+  return out;
+}
 function layout(){
   if(!W)return;
   const s=phrase(),words=s.split(/\s+/);
   const maxW=visW*.9*S.size/100,maxH=visH*.78*S.size/100,lh=1.2;
   C.font=wfont(100);
   const m=x=>C.measureText(x).width/100;
+  const fixed=S.rows==='auto'?null:splitRows(words,S.rows==='one word per row'?words.length:parseInt(S.rows),m);
   const wrap=px=>{
+    if(fixed)return fixed;
     const out=[];let cur='';
     for(const w of words){
       const t=cur?cur+' '+w:w;
@@ -655,7 +709,7 @@ const CONTROLS=[
     ['range','per','Time per letter',.05,2,.01,'s'],['range','rate','Sign speed',4,60,1,''],
     ['pick','order','Letters land',['random','left to right','right to left','center out','all at once']],
     ['range','hold','Stay on screen',.3,10,.1,'s'],['range','size','Size',25,100,1,'%'],
-    ['pick','font','Font',Object.keys(FONTS)],['pick','kase','Case',['as typed','UPPER','lower']],
+    ['pick','font','Font',Object.keys(FONTS)],['pick','rows','Rows',ROWS],['pick','kase','Case',['as typed','UPPER','lower']],
     ['range','spill','Signs around word',0,100,1,'%'],['range','flicker','Letter flicker',0,100,1,'%'],
     ['check','boxes','Clear space behind words'],['check','loop','Repeat forever']]],
   ['Signs',[
@@ -670,7 +724,7 @@ const CONTROLS=[
     ['range','idle','Random glitches',0,100,1,'%'],['range','lines','Screen lines',0,100,1,'%'],
     ['check','calm','Calm mode (less flashing)']]],
   ['Colors',[['pick','gmode','Glitch colors',GMODES],['colors']]],
-  ['Video',[['pick','vshape','Shape',['vertical','square','wide','my screen']],['range','vlen','Length',2,60,1,'s'],['note','vnote','Turn on Sound below to record sound too. Keep this tab open while recording.']]],
+  ['Video',[['pick','vshape','Ratio',Object.keys(SHAPES)],['range','vlen','Length',2,60,1,'s'],['note','vnote','Turn on Sound below to record sound too. Keep this tab open while recording.']]],
   ['More',[['check','sound','Sound'],['buttons'],['keys']]]
 ];
 const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const k in props)k in e?e[k]=props[k]:e.setAttribute(k,props[k]);e.append(...kids);return e};
@@ -682,11 +736,12 @@ function applied(k){
   else if(['fstyle','fill'].includes(k))buildField();
   else if(k==='gmode'){buildField();sync();transit()}
   else if(['bg','ink','hot','cold','solo'].includes(k)){paintUI();buildField()}
-  else if(['text','order','kase'].includes(k)){if(k==='text')idx=0;startPhrase()}
+  else if(['text','order','kase','rows'].includes(k)){if(k==='text')idx=0;startPhrase()}
   else if(['size','font'].includes(k)){layout();if(k==='font')document.fonts.load(wfont(40),phrase()).then(layout,()=>{})}
   else if(['per','spill','rate'].includes(k))startPhrase();
   else if(k==='sound'&&S.sound){audio();beep(880,.08,.06)}
   else if(k==='trans')transit();
+  else if(k==='vshape'&&PREV)preview();
 }
 function buildPanel(){
   const root=$('groups');
@@ -777,10 +832,41 @@ const TYPE=a=>{
   return t.find(x=>MediaRecorder.isTypeSupported(x))||null;
 };
 function videoSize(){
-  const z={vertical:[1080,1920],square:[1080,1080],wide:[1920,1080]}[S.vshape];
-  if(z)return z;
+  if(SHAPES[S.vshape])return SHAPES[S.vshape];
   const k=Math.min(2,1920/Math.max(innerWidth,innerHeight));
   return[innerWidth,innerHeight].map(v=>Math.max(2,Math.round(v*k/2)*2));
+}
+function preview(){
+  const[w,h]=videoSize();PREV={w,h};mx=-1e4;
+  document.body.classList.add('setup');resize();startPhrase();sync();
+}
+function openSetup(){
+  if(REC||welcome||!$('clip').hidden)return;
+  panel(false);$('setup').hidden=false;preview();$('setupGo').focus({preventScroll:true});
+}
+function closeSetup(){
+  $('setup').hidden=true;PREV=null;document.body.classList.remove('setup');resize();startPhrase();
+}
+function buildSetup(){
+  for(const n in SHAPES){
+    const q=SHAPES[n]||[innerWidth,innerHeight],k=26/Math.max(q[0],q[1]);
+    const b=el('button',{type:'button'},el('i',{style:`width:${Math.max(8,q[0]*k)}px;height:${Math.max(8,q[1]*k)}px`}),n==='my screen'?'Screen':n);
+    b.onclick=()=>{S.vshape=n;applied('vshape')};
+    syncs.push(()=>b.setAttribute('aria-pressed',S.vshape===n));
+    $('ratios').append(b);
+  }
+  for(const n of ROWS){
+    const b=el('button',{type:'button',textContent:n==='auto'?'Auto':n==='one word per row'?'Each word':n});
+    b.onclick=()=>{S.rows=n;applied('rows');sync()};
+    syncs.push(()=>b.setAttribute('aria-pressed',S.rows===n));
+    $('rowPick').append(b);
+  }
+  const len=$('setupLen');len.oninput=()=>{S.vlen=+len.value;applied('vlen');sync()};
+  syncs.push(()=>{len.value=S.vlen;$('setupLenOut').textContent=S.vlen+'s'});
+  const sd=$('setupSound');sd.onchange=()=>{S.sound=sd.checked;applied('sound');sync()};
+  syncs.push(()=>{sd.checked=S.sound});
+  $('setupGo').onclick=()=>{$('setup').hidden=true;PREV=null;document.body.classList.remove('setup');record()};
+  $('setupClose').onclick=()=>{closeSetup();$('save').focus()};
 }
 function showClip(note,ok){
   $('clipNote').textContent=note;$('clipView').hidden=$('clipGet').hidden=!ok;$('clip').hidden=false;
@@ -861,7 +947,7 @@ async function getClip(){
   const a=el('a',{href:c.url,download:c.name});document.body.append(a);a.click();a.remove();
   $('clipNote').textContent='Downloading: '+c.name;
 }
-$('save').onclick=record;$('stop').onclick=stopRec;$('clipGet').onclick=getClip;$('clipClose').onclick=closeClip;
+$('save').onclick=openSetup;buildSetup();$('stop').onclick=stopRec;$('clipGet').onclick=getClip;$('clipClose').onclick=closeClip;
 $('clipAgain').onclick=()=>{closeClip();record()};
 
 for(const[s,n]of SCENES){const b=el('button',{type:'button',textContent:n});b.dataset.s=s;b.onclick=()=>setScene(s);$('scenes').append(b)}
@@ -887,23 +973,24 @@ view.addEventListener('click',()=>{
   if(document.body.classList.contains('bare'))return bare(false);
   (scene==='words'||scene==='both')?next():transit();
 });
-addEventListener('pointermove',e=>{if(REC)return;mx=e.clientX*D;my=e.clientY*D});
+addEventListener('pointermove',e=>{if(REC||PREV)return;mx=e.clientX*D;my=e.clientY*D});
 document.addEventListener('pointerleave',()=>{mx=-1e4});
 addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')mx=-1e4});
 addEventListener('keydown',e=>{
   if(welcome){if((e.key==='Enter'||e.key===' ')){e.preventDefault();enter()}return}
   if(e.key==='Escape'&&REC)return stopRec();
+  if(e.key==='Escape'&&PREV)return closeSetup();
   if(e.key==='Escape'&&!$('clip').hidden)return closeClip();
   if(e.key==='Escape'){if(document.body.classList.contains('bare'))bare(false);else panel(false);return}
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
   if(e.target.closest('input:not([type=checkbox]):not([type=range]),textarea,select'))return;
-  if(e.target.closest('#clip'))return;
+  if(PREV||e.target.closest('#clip'))return;
   const k=e.key.toLowerCase();
   if(REC&&!' gc1234'.includes(k))return;
   if(k===' '){if(e.target.closest('button,input'))return;e.preventDefault();next()}
   else if('1234'.includes(k))setScene(SCENES[k-1][0]);
   else if(k==='g')transit();
-  else if(k==='v')record();
+  else if(k==='v')openSetup();
   else if(k==='c'){S.gmode=GMODES[(GMODES.indexOf(S.gmode)+1)%3];applied('gmode')}else if(k==='r')surprise();else if(k==='f')full();
   else if(k==='m'){if(document.body.classList.contains('bare'))bare(false);panel($('panel').hidden)}
   else if(k==='h')bare(!document.body.classList.contains('bare'));
