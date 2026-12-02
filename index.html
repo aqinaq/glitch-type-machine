@@ -152,9 +152,9 @@ const SCENES=[['words','Words'],['both','Words + signs'],['signs','Signs'],['sol
 const DEF={
   scene:'both', text:'aki boupie\nhello ?!\nwrite anything', custom:'',
   punct:true,letters:true,digits:false,blocks:false,
-  per:0.5, rate:22, order:'left to right', hold:2.2, size:80, font:'Wide mono', kase:'as typed', spill:0, flicker:30, loop:true, boxes:true,
+  per:0.33, rate:22, order:'left to right', hold:2.2, size:80, font:'Wide mono', kase:'as typed', spill:0, flicker:30, loop:true, boxes:true,
   fstyle:'random', rel:45, fspeed:40, fill:80, fbright:32, mouse:true,
-  trans:'mixed', strength:75, tlen:0.8, idle:50, gv:2, lines:15, calm:reduce, gmode:'one color',
+  trans:'mixed', strength:75, tlen:0.8, idle:50, gv:3, lines:15, calm:reduce, gmode:'one color',
   bg:PALETTES.Crash[0],ink:PALETTES.Crash[1],hot:PALETTES.Crash[2],cold:PALETTES.Crash[3],solo:PALETTES.Crash[4],
   sound:false, vlen:10, vshape:'vertical'
 };
@@ -162,7 +162,9 @@ let S={...DEF};
 try{const o=JSON.parse(localStorage.getItem('glitch-type')||'{}');for(const k in DEF)if(typeof o[k]===typeof DEF[k])S[k]=o[k];
   if(!('match'in o)&&!('same'in o)&&!('rel'in o))for(const k of['order','spill'])S[k]=DEF[k];
   if(o.hot&&!o.solo&&!(o.bg===DEF.bg&&o.hot===DEF.hot))S.solo=o.hot;
-  if(o.gv!==2){for(const k of['strength','tlen','idle'])S[k]=DEF[k];S.gv=2}
+  if(!(o.gv>=2))for(const k of['strength','tlen','idle'])S[k]=DEF[k];
+  if(!(o.gv>=3)&&o.per===.5)S.per=DEF.per; // the old default speed
+  S.gv=DEF.gv;
   if(!('rel'in o))for(const k of['fspeed','fill','fbright'])S[k]=DEF[k];}catch(e){}
 S.sound=false; // browsers need a click before sound
 if(!['vertical','square','wide','my screen'].includes(S.vshape))S.vshape=DEF.vshape;
@@ -650,7 +652,7 @@ function marks(){for(const b of $('scenes').children)b.setAttribute('aria-presse
 const CONTROLS=[
   ['Words',[
     ['area','text','Your words, one line per screen'],
-    ['range','per','Time per letter',.05,2,.05,'s'],['range','rate','Sign speed',4,60,1,''],
+    ['range','per','Time per letter',.05,2,.01,'s'],['range','rate','Sign speed',4,60,1,''],
     ['pick','order','Letters land',['random','left to right','right to left','center out','all at once']],
     ['range','hold','Stay on screen',.3,10,.1,'s'],['range','size','Size',25,100,1,'%'],
     ['pick','font','Font',Object.keys(FONTS)],['pick','kase','Case',['as typed','UPPER','lower']],
