@@ -579,16 +579,16 @@ function drawWelcome(t,dt){
   const age=t-w0;
   drawEyes(t,age,dt);
   // the name, made one letter at a time
-  const name='akiboupie',tk=Math.floor(t*(S.calm?5:20));
+  const name='akiboupie',tk=Math.floor(t*(S.calm?5:30));
   C.font=wfont(100);
   const adv=[...name].map(c=>C.measureText(c).width/100),sum=adv.reduce((x,y)=>x+y,0);
   const size=Math.min(W*.8/sum,H*.11),yy=H-size*.95;
   C.font=wfont(size);C.textAlign='center';C.textBaseline='middle';
   let x=W/2-sum*size/2;
-  const PER=.6,n=name.length,hold=7,del=.07,cyc=n*PER+hold+n*del,q=Math.max(0,age-1)%cyc;
-  const made=age<1?0:q/PER,left=q>n*PER+hold?n-Math.floor((q-n*PER-hold)/del):n;
+  const PER=.22,n=name.length,hold=7,del=.07,cyc=n*PER+hold+n*del,q=Math.max(0,age-.5)%cyc;
+  const made=age<.5?0:q/PER,left=q>n*PER+hold?n-Math.floor((q-n*PER-hold)/del):n;
   for(let i=0;i<n;i++){
-    const w=adv[i]*size,done=made>=i+1,now=!done&&made>=i&&age>=1;
+    const w=adv[i]*size,done=made>=i+1,now=!done&&made>=i&&age>=.5;
     if(i<left&&(done||now)){
       const fl=done&&S.flicker>0&&hash(i,tk>>1,21)<S.flicker/100*.02;
       C.fillStyle=fl||(now&&hash(i,tk,3)<.3)?GA(i+tk):S.ink;
