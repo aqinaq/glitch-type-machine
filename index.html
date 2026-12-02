@@ -40,6 +40,14 @@ button[aria-pressed="true"],button.main{background:var(--ui-fg);color:var(--ui-b
 .tools{display:flex;gap:8px}
 body.bare #dock,body.bare #panel{display:none}
 body.bare canvas{cursor:none}
+body.rec #dock,body.rec #panel{display:none}
+body.rec #view{object-fit:contain;background:#000}
+#stop{position:fixed;z-index:5;top:calc(12px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));background:var(--ui-bg);color:var(--ui-fg);font-variant-numeric:tabular-nums}
+#clip{position:fixed;inset:0;z-index:6;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.6)}
+#clip>div{background:var(--ui-bg);color:var(--ui-fg);padding:16px;display:grid;gap:12px;width:min(460px,100%);max-height:100%;overflow:auto}
+#clip video{width:100%;max-height:56vh;background:#000;display:block}
+#clip p{margin:0}
+#clip .btns{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 body.welcome #dock,body.welcome #panel{display:none}
 body.welcome canvas{cursor:pointer}
 
@@ -96,8 +104,17 @@ kbd{font:inherit;border:1px solid var(--line);padding:0 5px}
   </form>
   <div class="tools">
     <button type="button" id="hit">Glitch</button>
+    <button type="button" id="save">Save video</button>
     <button type="button" id="hide">Hide bar</button>
     <button type="button" id="menu" aria-expanded="false" aria-controls="panel">Settings</button>
+  </div>
+</div>
+<button type="button" id="stop" hidden>Stop</button>
+<div id="clip" role="dialog" aria-modal="true" aria-label="Your video" hidden>
+  <div>
+    <video id="clipView" controls loop muted playsinline></video>
+    <p id="clipNote" role="status"></p>
+    <div class="btns"><button type="button" class="main" id="clipGet">Download</button><button type="button" id="clipAgain">Record again</button><button type="button" id="clipClose">Close</button></div>
   </div>
 </div>
 <aside id="panel" aria-label="Settings" hidden>
@@ -139,7 +156,7 @@ const DEF={
   fstyle:'random', rel:45, fspeed:40, fill:80, fbright:32, mouse:true,
   trans:'mixed', strength:75, tlen:0.8, idle:50, gv:2, lines:15, calm:reduce, gmode:'one color',
   bg:PALETTES.Crash[0],ink:PALETTES.Crash[1],hot:PALETTES.Crash[2],cold:PALETTES.Crash[3],solo:PALETTES.Crash[4],
-  sound:false
+  sound:false, vlen:10, vshape:'vertical'
 };
 let S={...DEF};
 try{const o=JSON.parse(localStorage.getItem('glitch-type')||'{}');for(const k in DEF)if(typeof o[k]===typeof DEF[k])S[k]=o[k];
@@ -148,6 +165,7 @@ try{const o=JSON.parse(localStorage.getItem('glitch-type')||'{}');for(const k in
   if(o.gv!==2){for(const k of['strength','tlen','idle'])S[k]=DEF[k];S.gv=2}
   if(!('rel'in o))for(const k of['fspeed','fill','fbright'])S[k]=DEF[k];}catch(e){}
 S.sound=false; // browsers need a click before sound
+if(!['vertical','square','wide','my screen'].includes(S.vshape))S.vshape=DEF.vshape;
 if(!FONTS[S.font])S.font=DEF.font;
 if(!['one color','two colors','rainbow'].includes(S.gmode))S.gmode=DEF.gmode;
 const save=()=>{try{localStorage.setItem('glitch-type',JSON.stringify(S))}catch(e){}};
@@ -178,16 +196,18 @@ function paintUI(){
 const view=$('view'),V=view.getContext('2d',{alpha:false});
 const mk=()=>{const c=document.createElement('canvas');return[c,c.getContext('2d')]};
 const [fieldC,F]=mk(),[contC,C]=mk(),[tintC,T]=mk(),[frameC,R]=mk();
-let W=0,H=0,D=1,visH=0,visW=0;
+let W=0,H=0,D=1,visH=0,visW=0,REC=null;
 function resize(){
   D=Math.min(devicePixelRatio||1,1.5);
   W=Math.max(1,Math.round(innerWidth*D));H=Math.max(1,Math.round(innerHeight*D));
+  if(REC){W=REC.w;H=REC.h;D=W>H?H/720:W/420}
   for(const c of[view,fieldC,contC,tintC,frameC]){c.width=W;c.height=H}
   measureArea();layout();buildField();
 }
 function measureArea(){
   const bare=document.body.classList.contains('bare');
   const open=!bare&&!$('panel').hidden,wide=innerWidth>640;
+  if(REC){visH=H;visW=W;return}
   visH=bare?H:open&&!wide?H*.38:H-$('dock').offsetHeight*D;
   visW=open&&wide&&W>700*D?W-360*D:W;
 }
@@ -648,6 +668,7 @@ const CONTROLS=[
     ['range','idle','Random glitches',0,100,1,'%'],['range','lines','Screen lines',0,100,1,'%'],
     ['check','calm','Calm mode (less flashing)']]],
   ['Colors',[['pick','gmode','Glitch colors',GMODES],['colors']]],
+  ['Video',[['pick','vshape','Shape',['vertical','square','wide','my screen']],['range','vlen','Length',2,60,1,'s'],['note','vnote','Turn on Sound below to record sound too. Keep this tab open while recording.']]],
   ['More',[['check','sound','Sound'],['buttons'],['keys']]]
 ];
 const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const k in props)k in e?e[k]=props[k]:e.setAttribute(k,props[k]);e.append(...kids);return e};
@@ -709,13 +730,15 @@ function buildPanel(){
           g.append(box);
         }
         fs.append(sw,g);
+      }else if(type==='note'){
+        fs.append(el('p',{className:'note',textContent:label}));
       }else if(type==='buttons'){
         const b=(t,f)=>{const x=el('button',{type:'button',textContent:t});x.onclick=f;return x};
         fs.append(el('div',{className:'btns'},b('Surprise me',surprise),b('Full screen',full),b('Welcome page',goWelcome),
           b('Reset all',()=>transit(()=>{const snd=S.sound;S={...DEF,sound:snd};idx=0;refresh()}))));
       }else if(type==='keys'){
         const dl=el('dl',{className:'keys'});
-        for(const[x,y]of[['1 to 4','Choose what to show'],['Space','Next words'],['G','Glitch now'],['C','Change glitch colors'],['R','Surprise me'],['M','Settings'],['H','Hide or show the bar'],['F','Full screen']])dl.append(el('dt',{},el('kbd',{textContent:x})),el('dd',{textContent:y}));
+        for(const[x,y]of[['1 to 4','Choose what to show'],['Space','Next words'],['G','Glitch now'],['V','Save video'],['C','Change glitch colors'],['R','Surprise me'],['M','Settings'],['H','Hide or show the bar'],['F','Full screen']])dl.append(el('dt',{},el('kbd',{textContent:x})),el('dd',{textContent:y}));
         fs.append(dl,el('p',{className:'note',textContent:'This page flashes. Turn on Calm mode if flashing lights bother you.'}));
       }
     }
@@ -744,6 +767,101 @@ function panel(open){
 }
 function bare(on){document.body.classList.toggle('bare',on);if(on&&document.activeElement)document.activeElement.blur();measureArea();layout()}
 
+/* ---------- video ---------- */
+let clip=null;
+const TYPE=a=>{
+  if(!window.MediaRecorder||!view.captureStream)return null;
+  const t=['video/mp4;codecs=avc1.640033'+(a?',mp4a.40.2':''),'video/mp4','video/webm;codecs=vp9'+(a?',opus':''),'video/webm'];
+  return t.find(x=>MediaRecorder.isTypeSupported(x))||null;
+};
+function videoSize(){
+  const z={vertical:[1080,1920],square:[1080,1080],wide:[1920,1080]}[S.vshape];
+  if(z)return z;
+  const k=Math.min(2,1920/Math.max(innerWidth,innerHeight));
+  return[innerWidth,innerHeight].map(v=>Math.max(2,Math.round(v*k/2)*2));
+}
+function showClip(note,ok){
+  $('clipNote').textContent=note;$('clipView').hidden=$('clipGet').hidden=!ok;$('clip').hidden=false;
+  (ok?$('clipGet'):$('clipClose')).focus();
+}
+function closeClip(){
+  $('clip').hidden=true;$('clipView').pause();$('clipView').removeAttribute('src');$('clipView').load();
+  if(clip){URL.revokeObjectURL(clip.url);clip=null}
+  $('save').focus();
+}
+async function record(){
+  if(REC||welcome||!$('clip').hidden)return;
+  const sound=S.sound&&AC,type=TYPE(sound);
+  if(!type)return showClip('This browser cannot record video. Try the newest Chrome, Edge or Safari.',false);
+  panel(false);
+  const bare0=document.body.classList.contains('bare');
+  const[w,h]=videoSize();
+  if(G&&G.mid)G.mid();
+  G=null;REC={w,h,bare0,chunks:[],t0:0,timer:0};
+  document.body.classList.add('rec');mx=-1e4;
+  idx=0;resize();startPhrase();
+  // let the new size reach the screen first, so the whole video has one size
+  const mine=REC;
+  await new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)));
+  if(REC!==mine)return;
+  startPhrase();
+  try{
+    const st=view.captureStream(30);
+    if(sound){REC.dest=AC.createMediaStreamDestination();out.connect(REC.dest);st.addTrack(REC.dest.stream.getAudioTracks()[0])}
+    const m=REC.m=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:12e6}),me=REC;
+    REC.st=st;
+    m.ondataavailable=e=>{if(e.data.size)me.chunks.push(e.data)};
+    m.onerror=()=>{me.bad=true;stopRec()};
+    m.onstop=()=>{
+      const bad=me.bad||!me.chunks.length;
+      endRec(me);
+      if(bad)return showClip('The recording did not work. Try a shorter video or another shape.',false);
+      const ext=type.startsWith('video/mp4')?'mp4':'webm',blob=new Blob(me.chunks,{type:type.split(';')[0]});
+      const name=(list()[0].normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'').slice(0,40)||'glitch')+'.'+ext;
+      clip={blob,name,url:URL.createObjectURL(blob)};
+      const v=$('clipView');v.src=clip.url;v.play().catch(()=>{});
+      showClip('Your video is ready: '+name+' ('+(blob.size/1e6).toFixed(1)+' MB)',true);
+    };
+    m.start(1000);
+  }catch(e){const me=REC;endRec(me);return showClip('The recording did not start in this browser.',false)}
+  REC.t0=performance.now();$('stop').hidden=false;$('stop').focus();
+  const tick=()=>{
+    if(!REC)return;
+    const left=S.vlen-(performance.now()-REC.t0)/1000;
+    $('stop').textContent='Stop ('+Math.max(0,Math.ceil(left))+'s left)';
+    if(left<=0)stopRec();
+  };
+  tick();REC.timer=setInterval(tick,100);
+}
+function stopRec(){
+  if(!REC||!REC.m)return;clearInterval(REC.timer);$('stop').hidden=true;
+  if(REC.m&&REC.m.state!=='inactive')REC.m.stop();
+}
+function endRec(me){
+  clearInterval(me.timer);$('stop').hidden=true;
+  if(me.st)me.st.getTracks().forEach(x=>x.stop());
+  if(me.dest)try{out.disconnect(me.dest)}catch(e){}
+  REC=null;document.body.classList.remove('rec');resize();startPhrase();
+}
+async function getClip(){
+  if(!clip)return;
+  const c=clip;
+  // inside Claude the page must ask before saving; on a normal website a plain download works
+  if(window.claude&&window.claude.use){
+    const d=await window.claude.use('downloads').catch(()=>null);
+    if(d){
+      try{await d.save({filename:c.name,data:c.blob});$('clipNote').textContent='Saved: '+c.name}
+      catch(e){$('clipNote').textContent=e&&e.code==='declined'?'Not saved. Press Download to try again.':'Saving does not work here. Open the page in a browser on a computer.'}
+      return;
+    }
+    $('clipNote').textContent='Saving does not work in this view. Open the website version to download.';return;
+  }
+  const a=el('a',{href:c.url,download:c.name});document.body.append(a);a.click();a.remove();
+  $('clipNote').textContent='Downloading: '+c.name;
+}
+$('save').onclick=record;$('stop').onclick=stopRec;$('clipGet').onclick=getClip;$('clipClose').onclick=closeClip;
+$('clipAgain').onclick=()=>{closeClip();record()};
+
 for(const[s,n]of SCENES){const b=el('button',{type:'button',textContent:n});b.dataset.s=s;b.onclick=()=>setScene(s);$('scenes').append(b)}
 function showText(add){
   const v=$('sayText').value.trim();if(!v){$('sayText').focus();return}
@@ -767,23 +885,28 @@ view.addEventListener('click',()=>{
   if(document.body.classList.contains('bare'))return bare(false);
   (scene==='words'||scene==='both')?next():transit();
 });
-addEventListener('pointermove',e=>{mx=e.clientX*D;my=e.clientY*D});
+addEventListener('pointermove',e=>{if(REC)return;mx=e.clientX*D;my=e.clientY*D});
 document.addEventListener('pointerleave',()=>{mx=-1e4});
 addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')mx=-1e4});
 addEventListener('keydown',e=>{
   if(welcome){if((e.key==='Enter'||e.key===' ')){e.preventDefault();enter()}return}
+  if(e.key==='Escape'&&REC)return stopRec();
+  if(e.key==='Escape'&&!$('clip').hidden)return closeClip();
   if(e.key==='Escape'){if(document.body.classList.contains('bare'))bare(false);else panel(false);return}
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
   if(e.target.closest('input:not([type=checkbox]):not([type=range]),textarea,select'))return;
+  if(e.target.closest('#clip'))return;
   const k=e.key.toLowerCase();
+  if(REC&&!' gc1234'.includes(k))return;
   if(k===' '){if(e.target.closest('button,input'))return;e.preventDefault();next()}
   else if('1234'.includes(k))setScene(SCENES[k-1][0]);
   else if(k==='g')transit();
+  else if(k==='v')record();
   else if(k==='c'){S.gmode=GMODES[(GMODES.indexOf(S.gmode)+1)%3];applied('gmode')}else if(k==='r')surprise();else if(k==='f')full();
   else if(k==='m'){if(document.body.classList.contains('bare'))bare(false);panel($('panel').hidden)}
   else if(k==='h')bare(!document.body.classList.contains('bare'));
 });
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(resize,80)});
+let rz;addEventListener('resize',()=>{if(REC)return;clearTimeout(rz);rz=setTimeout(resize,80)});
 
 buildPool();buildPanel();sync();paintUI();marks();resize();startPhrase();
 view.setAttribute('aria-label',WL);
